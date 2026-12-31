@@ -2,28 +2,32 @@
 
 [English](README.md) | **繁體中文**
 
-**為外部大型語言模型打造的 fail-closed（驗證未過即扣留）與有界自我演化外殼框架。**
+少了驗證，「自我改進」的 LLM 代理只是把靜默錯誤與提示詞漂移，包進更流暢的文字裡。`RSI_SUNYATA` 對模型輸出和自我改進本身一視同仁：驗證通過之前，都不可信任。
 
-僅需 Python 3.11+ 標準函式庫，沒有第三方套件依賴。儲存庫不含任何模型權重，也不修改權重。
+**純 Python 3.11+ 標準函式庫。零第三方依賴。不含模型權重。可一次讀完審計：** 七個原始檔，共 1,054 行，不含測試。
 
-## 為什麼需要 RSI_SUNYATA
+## 五條不可違反的系統鐵律
 
-把 LLM 放進真實工作流，會出現兩種失效模式：
+**1. 連驗證器本身都要複驗（Verify the Verifier）**（`constraints.py`、`selftest.py`）<br>
+六種結構化資料類型的應有數值，先在模型外部重算，再由第二套實作重算一次。兩者不合，流程在呼叫模型之前就停止，結束碼為 2。其他支援的題型則做結構檢查。
 
-- **靜默幻覺（Silent hallucinations）。** 錯誤的數值藏在通順、格式完整的答案裡，沒有任何標記指出它是錯的。
-- **無界自我改進漂移（Unbounded self-improvement drift）。** 系統依回饋改寫自己的指令時，可能失去原有能力，而且沒有紀錄說明何時、為何失去。
+**2. 零答案洩漏盲修正（Zero-Leakage Blind Revision）**（`constraints.py`）<br>
+草稿被退回後限修一次。提示詞只帶草稿和未通過的條件，絕不帶正確數值。`test_constraints.py` 的 `test_no_solution_feedback` 對此有斷言。
 
-RSI_SUNYATA 在模型外圍設置五項確定性控制：
+**3. 未過即扣留的 UNIX 契約（Fail-Closed UNIX Contract）**（`metanoia.py`）<br>
+修正後仍違反條件，狀態就是 `held`，輸出沒有 `answer` 欄位，`ask` 以結束碼 2 結束。管線會停下來，不會把錯值交給下游。被退回的草稿保留在 `trace`，供審計使用。
 
-- **獨立重算驗證（Independent Recomputation）。** 對支援的題型，依輸入資料重新計算應有數值。另有第二種計算交叉核對驗證器，兩者不一致就中止。
-- **零答案洩漏盲修正（Blind Revision）。** 初稿被退回後可修正一次。模型只會得知哪些條件未通過，不會得知正確數值。
-- **未過即扣留（Fail-Closed Output: `held`）。** 修正後仍違反條件，就不交出答案。
-- **封閉詞彙經驗庫與單類撤回（Closed-Vocabulary Learning, `experience.py`）。** 經驗只能存成代碼：固定的檢查名稱，或由 11 種題型、7 種動作和 14 種對象組成的組合。題目、答案和自由文字都無法寫入設定。新增的經驗可以按題型逐類撤回。
-- **成對評測與人工升版／回退閘門（Gated Promotion & Rollback, `guard.py`）。** 候選設定須通過三輪成對評測且零流失，保住既有能力，再經人工核准。上一份設定會保留，供回退使用。
+**4. 零自由文本學習（Zero Free-Text Learning）**（`experience.py`、`metanoia.py`）<br>
+設定檔只接受代碼：18 個固定檢核名，或由 11 種題型 × 7 種動作 × 14 種對象組成的經驗。題目、答案和自由文本在載入時就會被拒絕。`experience.retreat` 可撤回單一題型的經驗，其餘不受影響。
 
-### 以自身閘門檢驗自身（Dogfooding the Gate）
+**5. 零流失升版閘門與回退（Zero-Loss Gated Promotion & Rollback）**（`guard.py`）<br>
+候選設定須通過三輪成對評測且零流失，既有能力沒有退步，再由人工以完整摘要值明確核准，才會成為現行設定。系統保留一份前版設定。之後若 `watch` 檢查未通過，`guard.py` 會還原前版。
 
-> 隨附的 `candidate.json` 尚未通過自身的升版審查。依 `guard.py` 執行的規則，任一輪未通過、流失既有能力或資料不完整的候選，都無法被核准。因此它以未升版的實驗設定隨附，預設不啟用，只有明確加上 `--profile` 才會套用。本專案用提供給使用者的同一道閘門，檢驗自己的候選設定。
+## 為什麼隨附的候選設定預設停用
+
+`candidate.json` 共有 13 個代碼：10 個固定檢核名和 3 條學得的經驗。它尚未通過自身的升版審查。
+
+> 未達三輪閘門、出現退步或資料不全的候選，`guard.py` 一律拒絕升版。本專案不為自己的候選破例。`candidate.json` 以未核准、預設停用的狀態出貨，只有明確傳入 `--profile` 才會執行。用在使用者身上的那把尺，先用在這裡。
 
 ## 系統架構
 
@@ -33,24 +37,27 @@ RSI_SUNYATA 在模型外圍設置五項確定性控制：
 User Query
     |
     v
+Verifier self-check --- disagreement -------------> stop, no model call, exit 2
+    |
+    v
 External LLM  <--- active profile (closed-vocabulary codes)
     |
     v
-Independent Check ---- pass ----------------------> [checked]
+Independent Check ---- pass ----------------------> [checked]    exit 0
     |
     | violation
     v
-Blind Revision (1 retry, failed fields only)
+Blind Revision (1 retry, failed conditions only)
     |
     v
-Independent Check ---- pass ----------------------> [checked]
+Independent Check ---- pass ----------------------> [checked]    exit 0
     |
     | violation
     v
-[held]  answer withheld
+[held]  no answer field, exit 2
 
-Open question, no verifier applies ---------------> [unchecked]
-No valid model response --------------------------> [failed]
+Open question, no verifier applies ---------------> [unchecked]  exit 0
+No valid model response --------------------------> [failed]     exit 2
 
 Offline improvement loop
 Missed checks -> Closed-Vocabulary Lesson (experience.py)
@@ -69,7 +76,7 @@ Missed checks -> Closed-Vocabulary Lesson (experience.py)
 
 修正提示只指出未通過的欄位，絕不包含正確數值。
 
-本範例使用腳本化回覆，供離線重現。它展示的是驗證機制，不是模型準確率評測。
+本範例的回覆是腳本化的，供離線重現。它展示的是驗證機制，不是模型準確率評測。
 
 <details>
 <summary>離線重現（不呼叫模型）</summary>
@@ -90,44 +97,48 @@ print(r["status"], r["answer"].splitlines()[0])   # checked 66,3,156
 
 ## 快速開始
 
-**1. 執行離線單元測試。** 需要 Python 3.11 以上，不會呼叫模型。
+**步驟 1. 執行單元測試。** 離線執行，不呼叫模型。在 Python 3.14.7、Windows 11 上實測：`Ran 40 tests in 0.13s`。
 
 ~~~sh
 python -B -m unittest
 ~~~
 
-**2. 準備即時查詢。** 安裝 Codex CLI 並登入，版本須支援 `live.py` 使用的參數。每次即時查詢都會消耗模型額度。可用 `METANOIA_MODEL` 指定模型，未設定時使用 CLI 預設值。
-
-**3. 以基準模式查詢，不套用任何已存方法。**
+**步驟 2. 不用模型，直接驗證閉環。** 不需要 Codex CLI。執行[實例對照](#實例對照)中的腳本，或執行這項涵蓋退回、盲修正、`checked` 和 `held` 的測試：
 
 ~~~sh
-python metanoia.py ask "規劃一個社區讀書會，請列出分工。"
+python -B -m unittest -v test_constraints.ContractTests.test_no_solution_feedback
 ~~~
 
-**4. 以實驗設定執行同一查詢。**
+**步驟 3. 準備即時呼叫。** 安裝 Codex CLI 並登入，版本須支援 `live.py` 使用的參數。可用 `METANOIA_MODEL` 指定模型，未設定時使用 CLI 預設值。每次即時呼叫都消耗你自己的模型額度。
 
-~~~sh
-python metanoia.py ask "規劃一個社區讀書會，請列出分工。" --profile candidate.json
-~~~
-
-**5. 執行驗證器可重算的結構化查詢。** 以 `資料列` 開頭的那一行帶入輸入資料。以下語法適用於 POSIX shell。
+**步驟 4. 執行結構化算題。** 以 `資料列` 開頭的那一行帶入輸入資料。語法適用於 POSIX shell。
 
 ~~~sh
 python metanoia.py ask '某物資發放計畫共 40 戶，11 戶已送達，8 戶在等候名單，3 戶同時計入兩邊，等候中有 2 戶已確認失敗，每戶 6 份。重疊算已送達。
 第一行三個整數，以半形逗號分隔，依序為已送達份數、狀況不明戶數、可再送份數。第二行起寫說明，最多 450 字元。
 資料列 {"op":"ledger","data":[40,11,8,3,2,6]}'
+echo "exit code: $?"
 ~~~
 
-步驟 3 和 4 的開放題會回傳 `unchecked`。結構化查詢會依模型的回答回傳 `checked` 或 `held`。任何查詢若沒有有效的模型回應，一律回傳 `failed`。狀態為 `held` 或 `failed` 時，`ask` 的結束碼為 2。
+結果是 `checked`（結束碼 0）或 `held`（結束碼 2）。沒有有效的模型回應時為 `failed`（結束碼 2）。
+
+**步驟 5. 用開放題對照。** 第一行不套用任何已存方法，第二行套用未核准的候選設定。
+
+~~~sh
+python metanoia.py ask "規劃一個社區讀書會，請列出分工。"
+python metanoia.py ask "規劃一個社區讀書會，請列出分工。" --profile candidate.json
+~~~
+
+兩者都回傳 `unchecked`。沒有驗證器涵蓋這個問題，輸出會如實標明。
 
 ## 輸出契約與儲存庫結構
 
-| 狀態 | 條件 | 是否交出答案 |
-|---|---|---|
-| `checked` | 支援的欄位全部通過。欄位以外的文字未經驗證。 | 是 |
-| `unchecked` | 開放題，沒有適用的驗證器，須由人審閱。 | 是 |
-| `held` | 修正一次後仍違反條件。 | 否 |
-| `failed` | 沒有有效的模型回應，不以任何內容代替。 | 否 |
+| 狀態 | 條件 | 是否回傳 `answer` | `ask` 結束碼 |
+|---|---|---|---|
+| `checked` | 支援的欄位全部通過。欄位以外的文字未經驗證。 | 是 | 0 |
+| `unchecked` | 開放題，沒有適用的驗證器，須由人審閱。 | 是 | 0 |
+| `held` | 修正一次後仍違反條件。 | 否 | 2 |
+| `failed` | 沒有有效的模型回應，不以任何內容代替。 | 否 | 2 |
 
 | 路徑 | 職責 |
 |---|---|
@@ -138,12 +149,12 @@ python metanoia.py ask '某物資發放計畫共 40 戶，11 戶已送達，8 �
 | `verify_claim.py` | 驗證答案中明列的主張 |
 | `experience.py` | 封閉詞彙經驗，以及按題型撤回 |
 | `guard.py` | 現行設定的成對試驗、核准、監看與回退 |
-| `candidate.json` | 未升版的實驗設定 |
+| `candidate.json` | 未核准的實驗設定 |
 | `specs/` | 完整規格：[English](specs/SPEC.md)、[繁體中文](specs/SPEC.zh-TW.md) |
 
 ## 目前範圍與運作邊界
 
-- **現行內建參考驗證器的覆蓋範圍（Reference Verifier Coverage）。** 內建參考驗證器涵蓋一組明確的繁體中文句型和六種結構化資料類型。超出範圍的問題不會被驗證，會以 `unchecked` 回傳；若有適用的格式規則，則只核對格式。
+- **最小可審計參考驗證集（minimal auditable reference verifier suite）。** 內建驗證器涵蓋一組明確的繁體中文句型和六種結構化資料類型。刻意維持精簡，是為了能完整讀完並擴充：新增一種結構化類型，只需在 `fields()`（`constraints.py`）和 `secondary()`（`selftest.py`）各加一個分支。超出範圍的問題以 `unchecked` 回傳；若有適用的格式規則，則只核對格式。
 - **有限測試集。** 通過有限的測試集，不能證明其他能力沒有流失。
 - **本地回執。** 工作階段回執僅為客戶端證據，無法確認模型供應商的內部狀態。
 - **傳送至外部模型的資料。** 問題、修正中的初稿和漏項摘要都會傳送給模型供應商，使用前請先移除敏感資料。
@@ -157,4 +168,4 @@ Copyright 2026 Second Species Authors (第二物種)。本專案採用 [Apache L
 
 ## 聯絡窗口
 
-技術合作、企業導入或機構洽談，請透過 https://x.com/SecondSpecies02 聯絡第二物種。
+技術交流、研究合作、機構洽談：https://x.com/SecondSpecies02

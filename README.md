@@ -2,28 +2,32 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-**A fail-closed verification and bounded self-improvement harness for external LLMs.**
+Without verification, a "self-improving" LLM agent only wraps silent errors and prompt drift in more fluent text. `RSI_SUNYATA` treats model output, and self-improvement itself, as untrusted until verified.
 
-Python 3.11+ standard library only. No third-party packages. The repository contains no model weights and modifies none.
+**Pure Python 3.11+ standard library. Zero third-party dependencies. No model weights. Auditable in one sitting:** seven source files, 1,054 lines, tests excluded.
 
-## Why RSI_SUNYATA Exists
+## Five Hard Invariants
 
-Two failure modes appear when an LLM is placed inside a real workflow:
+**1. Verify the Verifier** (`constraints.py`, `selftest.py`)<br>
+For the six structured data types, the expected values are recomputed outside the model, then computed again by a second implementation. If the two disagree, the run stops with exit code 2 before the model is called. Other supported types get structural checks.
 
-- **Silent hallucinations.** A wrong value arrives inside a fluent, well-formed answer, and nothing marks it as wrong.
-- **Unbounded self-improvement drift.** A system that rewrites its own instructions from feedback can lose abilities it already had, and no record shows when or why.
+**2. Zero-Leakage Blind Revision** (`constraints.py`)<br>
+A rejected draft gets one revision. The prompt carries the draft and the conditions that failed. It never carries the correct values. `test_no_solution_feedback` in `test_constraints.py` asserts this.
 
-RSI_SUNYATA places five deterministic controls around the model:
+**3. Fail-Closed UNIX Contract** (`metanoia.py`)<br>
+If the revision still violates a condition, the status is `held`, the output has no `answer` field, and `ask` exits with code 2. A pipeline stops instead of passing a wrong value downstream. Rejected drafts remain in `trace` for audit.
 
-- **Independent Recomputation.** For supported question types, the required values are recomputed from the input data. A second calculation cross-checks the verifier, and the run stops if the two disagree.
-- **Blind Revision.** A rejected draft gets one revision. The model is told which conditions failed, never the correct values.
-- **Fail-Closed Output (`held`).** If the revision still violates a condition, the answer is withheld.
-- **Closed-Vocabulary Learning (`experience.py`).** Lessons are stored only as codes: fixed check names, or combinations of 11 question types, 7 actions and 14 objects. Questions, answers and free text cannot enter a profile. New lessons can be withdrawn one question type at a time.
-- **Gated Promotion & Rollback (`guard.py`).** A candidate profile must pass three rounds of paired evaluation with zero losses, retain the existing abilities, and then receive human approval. The previous profile is kept for rollback.
+**4. Zero Free-Text Learning** (`experience.py`, `metanoia.py`)<br>
+A profile accepts only codes: 18 fixed check names, or lessons composed from 11 question types × 7 actions × 14 objects. Questions, answers and free text are rejected on load. `experience.retreat` withdraws the lessons of one question type and leaves the rest untouched.
 
-### Dogfooding the Gate
+**5. Zero-Loss Gated Promotion & Rollback** (`guard.py`)<br>
+A candidate becomes the active profile only after three rounds of paired evaluation with zero losses, no loss on existing abilities, and explicit human approval of its exact digest. One previous profile is kept. If a later `watch` check fails, `guard.py` restores it.
 
-> The bundled `candidate.json` has not passed its own promotion review. Under the rules enforced by `guard.py`, a candidate that fails any round, loses an existing ability or has incomplete data cannot be approved. It therefore ships as an unpromoted experimental profile and is off by default: it applies only when passed explicitly with `--profile`. The project holds its own candidate to the same gate it provides to users.
+## Why the Bundled Candidate Is Disabled
+
+`candidate.json` holds 13 codes: 10 fixed check names and 3 learned lessons. It has not passed its own promotion review.
+
+> `guard.py` refuses promotion to any candidate that misses the three-round gate, regresses or has incomplete data. This project makes no exception for its own. `candidate.json` ships unapproved and off by default, and runs only when passed explicitly with `--profile`. The gate that applies to users applies here first.
 
 ## Architecture
 
@@ -33,24 +37,27 @@ RSI_SUNYATA places five deterministic controls around the model:
 User Query
     |
     v
+Verifier self-check --- disagreement -------------> stop, no model call, exit 2
+    |
+    v
 External LLM  <--- active profile (closed-vocabulary codes)
     |
     v
-Independent Check ---- pass ----------------------> [checked]
+Independent Check ---- pass ----------------------> [checked]    exit 0
     |
     | violation
     v
-Blind Revision (1 retry, failed fields only)
+Blind Revision (1 retry, failed conditions only)
     |
     v
-Independent Check ---- pass ----------------------> [checked]
+Independent Check ---- pass ----------------------> [checked]    exit 0
     |
     | violation
     v
-[held]  answer withheld
+[held]  no answer field, exit 2
 
-Open question, no verifier applies ---------------> [unchecked]
-No valid model response --------------------------> [failed]
+Open question, no verifier applies ---------------> [unchecked]  exit 0
+No valid model response --------------------------> [failed]     exit 2
 
 Offline improvement loop
 Missed checks -> Closed-Vocabulary Lesson (experience.py)
@@ -69,7 +76,7 @@ A relief program covers 40 households. 11 are delivered, 8 are on the waiting li
 
 The revision prompt names only the failed fields. It never contains the correct values.
 
-This example uses scripted replies so that it can be reproduced offline. It demonstrates the verification mechanism. It is not a measurement of model accuracy.
+The replies in this example are scripted so that it can be reproduced offline. It demonstrates the verification mechanism. It is not a measurement of model accuracy.
 
 <details>
 <summary>Reproduce offline (no model call)</summary>
@@ -90,44 +97,48 @@ print(r["status"], r["answer"].splitlines()[0])   # checked 66,3,156
 
 ## Quick Start
 
-**1. Run the offline unit tests.** They require Python 3.11 or later and never call a model.
+**Step 1. Run the unit tests.** Offline, no model call. Measured on Python 3.14.7, Windows 11: `Ran 40 tests in 0.13s`.
 
 ~~~sh
 python -B -m unittest
 ~~~
 
-**2. Prepare live queries.** Install the Codex CLI and sign in. The version must support the flags used in `live.py`. Each live query consumes model quota. Set `METANOIA_MODEL` to select a model; otherwise the CLI default is used.
-
-**3. Run a query in baseline mode, with no stored methods.**
+**Step 2. Verify the closed loop without a model.** No Codex CLI is needed. Run the script under [Verification in Action](#verification-in-action), or the test that covers reject, blind revision, `checked` and `held`:
 
 ~~~sh
-python metanoia.py ask "Plan a community reading group and list who does what."
+python -B -m unittest -v test_constraints.ContractTests.test_no_solution_feedback
 ~~~
 
-**4. Run the same query with the experimental profile.**
+**Step 3. Prepare live calls.** Install the Codex CLI, sign in, and use a version that supports the flags in `live.py`. Set `METANOIA_MODEL` to select a model; otherwise the CLI default is used. Every live call consumes your own model quota.
 
-~~~sh
-python metanoia.py ask "Plan a community reading group and list who does what." --profile candidate.json
-~~~
-
-**5. Run a structured query that the verifier can recompute.** The line that starts with `資料列` ("data row") carries the input data. The syntax below is for a POSIX shell.
+**Step 4. Run a structured query.** The line that starts with `資料列` ("data row") carries the input data. The syntax is for a POSIX shell.
 
 ~~~sh
 python metanoia.py ask 'A relief program covers 40 households. 11 are delivered, 8 are on the waiting list, 3 are counted in both, and 2 waiting households are confirmed failed. Each household gets 6 packs. Overlap counts as delivered.
 First line: three integers separated by half-width commas, in this order: packs delivered, households with unknown status, packs that can still be sent. From the second line, explain in at most 450 characters.
 資料列 {"op":"ledger","data":[40,11,8,3,2,6]}'
+echo "exit code: $?"
 ~~~
 
-The open query in steps 3 and 4 returns `unchecked`. The structured query returns `checked` or `held`, depending on the model's answers. Any query without a valid model response returns `failed`. For `held` and `failed`, `ask` exits with code 2.
+The result is `checked` (exit code 0) or `held` (exit code 2). Without a valid model response it is `failed` (exit code 2).
+
+**Step 5. Compare with an open question.** The first command uses no stored methods. The second applies the unapproved candidate.
+
+~~~sh
+python metanoia.py ask "Plan a community reading group and list who does what."
+python metanoia.py ask "Plan a community reading group and list who does what." --profile candidate.json
+~~~
+
+Both return `unchecked`. No verifier covers this question, and the output says so.
 
 ## Output Contract & Repository Map
 
-| Status | Condition | Answer returned |
-|---|---|---|
-| `checked` | All supported fields passed. Text outside those fields is not verified. | Yes |
-| `unchecked` | Open question with no applicable verifier. Human review is required. | Yes |
-| `held` | A condition is still violated after one revision. | No |
-| `failed` | No valid model response. Nothing is substituted. | No |
+| Status | Condition | `answer` returned | `ask` exit code |
+|---|---|---|---|
+| `checked` | All supported fields passed. Text outside those fields is not verified. | Yes | 0 |
+| `unchecked` | Open question with no applicable verifier. Human review is required. | Yes | 0 |
+| `held` | A condition is still violated after one revision. | No | 2 |
+| `failed` | No valid model response. Nothing is substituted. | No | 2 |
 
 | Path | Responsibility |
 |---|---|
@@ -138,12 +149,12 @@ The open query in steps 3 and 4 returns `unchecked`. The structured query return
 | `verify_claim.py` | Validation of explicit claims stated in an answer |
 | `experience.py` | Closed-vocabulary lessons and withdrawal by question type |
 | `guard.py` | Paired trial, approval, watch and rollback of the active profile |
-| `candidate.json` | Unpromoted experimental profile |
+| `candidate.json` | Unapproved experimental profile |
 | `specs/` | Full specification: [English](specs/SPEC.md), [繁體中文](specs/SPEC.zh-TW.md) |
 
 ## Current Scope & Operational Boundaries
 
-- **Reference Verifier Coverage.** The built-in reference verifiers cover a defined set of Traditional Chinese sentence patterns and six structured data types. Questions outside this coverage are not verified and are returned as `unchecked`, or checked for format only where a format rule applies.
+- **Minimal auditable reference verifier suite.** The built-in verifiers cover a defined set of Traditional Chinese sentence patterns and six structured data types. The suite is kept small so that it can be read in full and extended: a new structured type needs one branch in `fields()` (`constraints.py`) and one in `secondary()` (`selftest.py`). Questions outside this coverage are returned as `unchecked`, or checked for format only where a format rule applies.
 - **Finite evaluation.** Passing a finite test set does not prove that no ability was lost elsewhere.
 - **Client-side receipts.** Session receipts are local evidence. They cannot confirm the internal state of the model provider.
 - **Data sent to the external model.** Questions, drafts under revision and missed-check summaries are transmitted to the model provider. Remove sensitive data before use.
@@ -157,4 +168,4 @@ Copyright 2026 Second Species Authors (第二物種). Licensed under the [Apache
 
 ## Contact
 
-For technical collaboration, enterprise adoption or institutional inquiries, contact Second Species at https://x.com/SecondSpecies02.
+Technical exchange, research collaboration, institutional inquiries: https://x.com/SecondSpecies02
