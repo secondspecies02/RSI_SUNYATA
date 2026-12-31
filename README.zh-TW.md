@@ -4,13 +4,15 @@
 
 [English](README.md) | **繁體中文**
 
-模型輸出與自我改進，在通過驗證前一律不信。
+這就是RSI
+模型輸出與自我改進，在通過驗證前一律不信，因為自我改進的過程也能自我改進，驗證也會反覆自我改進。
+
 `Python 3.11+ 標準函式庫 · 無第三方依賴 · 無模型權重 · 核心 7 檔 1,054 行 · 基準 658 行`
 
 核心共七個檔案、1,054 行。基準測試另有 658 行。
 
 ## 規則鐵律
-1. **雙重重算**（`constraints.py`、`selftest.py`）：6 種結構化資料先算再複算；不一致在呼叫模型前停機，exit 2。
+1. **多重重算**（`constraints.py`、`selftest.py`）：6 種結構化資料先算再複算；不一致在呼叫模型前停機，exit 2。
 2. **盲修正**（`constraints.py`）：退回只修一次，只給失敗欄位，不給答案（`test_no_solution_feedback`）。
 3. **扣留**（`metanoia.py`）：仍違規即 `held`，無 `answer` 欄位，exit 2，草稿留存 `trace`。
 4. **封閉記憶**（`experience.py`、`metanoia.py`）：只收 18 個檢核名或 `11×7×14` 代碼；拒收自由文本；`experience.retreat` 可撤單一題型。
