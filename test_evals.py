@@ -108,6 +108,15 @@ class Benchmark(unittest.TestCase):
         self.assertIn("Failed calls: 3", text)
         self.assertIn("n/a", text)
 
+    def test_flag_rates_include_failed_revisions_but_exclude_missing_drafts(self):
+        rows = [
+            dict(status="checked", answers=["1"], draft_correct=True, issues=[[]]),
+            dict(status="failed", answers=["2"], draft_correct=False, issues=[["field 1"]]),
+            dict(status="failed", answers=[], draft_correct=False, issues=[]),
+        ]
+        self.assertEqual(bench.summarize(rows, "example"),
+                         ["example", "3", "1 (50.0%)", "0", "0", "50.0% -> 0.0%"])
+
     def test_fill_needs_a_full_live_run(self):
         for argv in (("--fill", "--offline"), ("--fill", "--limit", "5")):
             with self.assertRaises(SystemExit):
@@ -138,6 +147,20 @@ class Replay(unittest.TestCase):
     def test_exit_codes(self):
         self.assertEqual([replay_demo.ask(n)[0] for n in (1, 2)], [0, 2])
         self.assertNotIn("answer", replay_demo.ask(2)[1])
+
+    def test_replay_shows_actual_feedback_including_partly_correct_draft(self):
+        for case in (1, 2):
+            _, revision = replay_demo.ask(case)[1]["trace"]
+            feedback = revision["prompt"].removeprefix(replay_demo.QUESTION).strip()
+            self.assertEqual(json.loads(feedback.splitlines()[-1]), {
+                "draft": "66,6,138\nscripted reply",
+                "violations": ["欄位2與輸入重算不符", "欄位3與輸入重算不符"],
+            })
+            self.assertNotIn("156", feedback)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                replay_demo.show(case)
+            self.assertIn(feedback, output.getvalue())
 
 
 if __name__ == "__main__":

@@ -14,25 +14,43 @@
 
 你得裝在大模型裡，只是特定的大模型會騙你，你自己斟酌。
 
-以下為AI自行撰寫的測試，實際測試你直接裝到你想測的地方會更實際：
+以下為 AI 自行撰寫的測試，實際測試你直接裝到你想測的地方會更實際。
 
-核心共七個檔案、1,054 行。基準測試另有 658 行。
+## 在這個版本裡，什麼會跟著經驗改變？
+
+要看遞迴自我改進（Recursive Self-Improvement，RSI）在這個版本裡怎麼運作，可以從同一個錯誤追兩件事。這次答錯，系統怎麼發現？下次遇到新題，系統會改用什麼方法？
+
+以重複計算戶數為例。`constraints.py` 會退回這次答錯的欄位。要讓下一題也受益，可以把獨立評分的漏項統計交給 `learn`。在儲存庫根目錄執行這段 Python，就能看到提示內容怎麼變。
+
+~~~python
+import metanoia as m
+
+for misses in (1, 3):
+    profile = m.learn({"ledger": [misses, 10]})
+    print(misses, profile, m.routed(m.render(profile), "ledger"))
+~~~
+
+這裡的兩組次數是示例。十次漏一次，設定是 `[]`。漏三次，系統選出 `ledger`，在提示裡加入去重、差額與總量檢查。也可以用 `experience.py` 讓模型從漏項中組合新的檢核步驟。要知道這樣改有沒有用，還得拿新題比較。操作方式見[從錯誤學習](specs/SPEC.zh-TW.md#從錯誤學習)與[能力保留與回退](specs/SPEC.zh-TW.md#能力保留與回退)。
+
+V0.1.0 透過 `live.py` 呼叫外部模型。可更新的是交給模型的檢核方法。模型權重、挑選方法的演算法和負責重算的 Python 程式碼保持不變。下面的離線測試可以驗證這些步驟如何運作，無法判定模型在你的任務上進步了多少。
+
+核心共七個檔案、1,054 行。重播和基準測試另放在 [evals/](evals/)。
 
 ## 規則鐵律
-1. **多重重算**（`constraints.py`、`selftest.py`）：6 種結構化資料先算再複算；不一致在呼叫模型前停機，exit 2。
-2. **盲修正**（`constraints.py`）：退回只修一次，只給失敗欄位，不給答案（`test_no_solution_feedback`）。
-3. **扣留**（`metanoia.py`）：仍違規即 `held`，無 `answer` 欄位，exit 2，草稿留存 `trace`。
-4. **封閉記憶**（`experience.py`、`metanoia.py`）：只收 18 個檢核名或 `11×7×14` 代碼；拒收自由文本；`experience.retreat` 可撤單一題型。
-5. **升版閘門**（`guard.py`）：3 輪零流失、無退步、人工核准摘要才上線；保留一層舊版，監看失敗即還原。
+1. **多重重算**（`constraints.py`、`selftest.py`）對六種結構化資料各算兩次。結果不一致時，在呼叫模型前以結束碼 2 停止。
+2. **盲修正**（`constraints.py`）只重試一次。模型會收到原題、草稿和未通過的條件。驗證器不另外提供重算出的標準答案。
+3. **扣留**（`metanoia.py`）在修正仍違規時回傳 `held`，沒有頂層 `answer`，結束碼為 2。草稿留在 `trace`。
+4. **封閉記憶**（`experience.py`、`metanoia.py`）只接受 18 個固定檢核名或由 11 種題型、7 種動作與 14 種對象組成的代碼。設定檔拒收自由文字。`experience.retreat` 可撤回單一題型新增的經驗。
+5. **升版閘門**（`guard.py`）要求三輪評測每輪六組都進步，既有檢核和保留題都沒有流失。通過後，操作人員以候選設定的完整摘要核准。手動執行 `watch` 時若能力檢查失敗，就還原保留的前一版。
 
 ## 驗證
 
 ~~~sh
-python -B -m unittest            # Ran 53 tests in 0.53s
+python -B -m unittest            # 離線單元測試
 python evals/replay_demo.py      # 三個案例，不呼叫模型，零 API 費用
 ~~~
 
-在 Python 3.14.7、Windows 11 上實測。重播輸出如下：
+在 Python 3.14.7、Windows 11 上執行的重播節錄如下。
 
 ~~~text
 CASE 1  A wrong draft is caught and revised
@@ -56,32 +74,32 @@ CASE 3  guard.py decides on two candidates (synthetic observations)
 
 ### 100 題英文基準
 
-`evals/en_suite_100.py` （固定種子，4 類各 25 題：帳務重疊、容量分配、階梯上限、狀態對帳；雙算核對，摘要鎖在 `test_evals.py`。
+`evals/en_suite_100.py` 用固定種子產生帳務重疊、容量分配、階梯上限、狀態對帳四類題目，各 25 題。每個應有數值都由兩套實作核對。`test_evals.py` 會檢查題庫摘要。
 
 <!-- BENCHMARK:START -->
-| Model | Tasks | Draft Pass | Blind-Revision Recovered | Fail-Closed Held (exit 2) | Residual Silent Error Rate: Before -> After |
-| --- | --- | --- | --- | --- | --- |
-| `<RUN_OUTPUT_REQUIRED>` | 100 | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` |
+目前沒有公布真實模型的 100 題成績。`--offline` 使用合成回覆測試流程。
 <!-- BENCHMARK:END -->
 
-以下一行指令會用你自己的額度跑完 100 題，並填入此表：
+將 `YOUR_MODEL` 換成模型名稱。下列指令會使用你的額度，100 題都完成且無呼叫失敗時，才會把結果寫入本機的中英文 README。
 
 ~~~sh
 python evals/run_benchmark.py --model YOUR_MODEL --fill
 ~~~
 
-*Before* 是初稿有任一欄位錯誤的比例。*After* 是外殼交出錯誤欄位的比例。本題庫的每個欄位都會重算，所以只要驗證器正確，*After* 依設計必為零。描述模型表現的是 Draft Pass、Recovered 和 Held 三欄。
+先看初稿通過幾題（Draft Pass）、修正後救回幾題（Recovered）、最後扣留幾題（Held）。評分只看第一行的數字與格式。末欄兩個百分比都以有初稿的題數為分母，分別計算初稿被標錯、以及交出的答案仍被同一個驗證器標錯的比例。系統會扣留被標錯的答案，所以後者即使是零，也看不出驗證器漏掉了多少錯誤。
 
 ### 實例對照：40 戶
 
-某物資發放計畫共 40 戶，11 戶已送達，8 戶在等候名單，3 戶同時計入兩邊，等候中有 2 戶已確認失敗，每戶 6 份。求已送達份數、狀況不明戶數、可再送份數。
+某物資發放計畫共 40 戶，11 戶已送達，8 戶在等候名單，3 戶同時計入兩邊，等候中有 2 戶已確認失敗，每戶 6 份。重疊的戶數算已送達，確認失敗的可以重送。求已送達份數、狀況不明戶數、可再送份數。
 
 | 階段 | 答案 | 獨立核對 | 狀態 |
 |---|---|---|---|
 | 初稿 | `66,6,138` | 欄位 2 和 3 與重算結果不符，重疊的 3 戶被重複計算。 | 退回 |
 | 盲修正 | `66,3,156` | 三個欄位全部相符。 | `checked` |
 
-修正提示只指出未通過的欄位，絕不包含正確數值。
+已送達 `11 × 6 = 66` 份。等候名單中還有 `8 − 3 − 2 = 3` 戶狀況不明。剩下可送 `(40 − 11 − 3) × 6 = 156` 份。
+
+初稿的 `66` 已經正確，修正提示會保留它。驗證器指出第 2、3 欄有錯，沒有把 `156` 補給模型。可在重播的 `feedback` 段落查看原文。
 
 本範例的回覆是腳本化的，供離線重現。它展示的是驗證機制，不是模型準確率評測。
 
@@ -102,11 +120,11 @@ print(r["status"], r["answer"].splitlines()[0])   # checked 66,3,156
 
 </details>
 
-## 為什麼隨附的候選設定預設停用
+## 怎麼試用隨附的設定
 
-`candidate.json` 共有 13 個代碼：10 個固定檢核名和 3 條學得的經驗。它尚未通過自身的升版審查。
+`candidate.json` 有 10 個固定檢核名和 3 條經驗。直接用 `metanoia.py ask` 預設不載入設定，加上 `--profile candidate.json` 就能試用。這份檔案只有代碼，沒有評測或核准紀錄。重播案例 3 用的是另外兩組合成觀測值。
 
-> 未達三輪閘門、出現退步或資料不全的候選，`guard.py` 一律拒絕升版。本專案不為自己的候選破例。`candidate.json` 以未核准、預設停用的狀態出貨，只有明確傳入 `--profile` 才會執行。
+`guard.py init --profile` 可以直接指定起始設定。初始化後，`guard.py trial` 會比較現行與候選設定，通過後才能用 `guard.py approve` 升版。`guard.py ask` 會讀取現行設定。單獨執行 `metanoia.py ask --profile` 不會改變它。
 
 ## 系統架構
 
@@ -146,7 +164,7 @@ Missed checks -> Closed-Vocabulary Lesson (experience.py)
 
 ## 快速開始
 
-**步驟 1. 執行單元測試。** 離線執行，53 項測試，不呼叫模型。
+**步驟 1. 執行單元測試。** 離線執行，不呼叫模型。
 
 ~~~sh
 python -B -m unittest
@@ -179,14 +197,14 @@ echo "exit code: $?"
 
 結果是 `checked`（結束碼 0）或 `held`（結束碼 2）。沒有有效的模型回應時為 `failed`（結束碼 2）。
 
-**步驟 5. 用開放題對照。** 第一行不套用任何已存方法，第二行套用未核准的候選設定。
+**步驟 5. 用開放題對照。** 第一行不套用任何已存方法，第二行套用隨附的設定。
 
 ~~~sh
 python metanoia.py ask "規劃一個社區讀書會，請列出分工。"
 python metanoia.py ask "規劃一個社區讀書會，請列出分工。" --profile candidate.json
 ~~~
 
-兩者都回傳 `unchecked`。沒有驗證器涵蓋這個問題，輸出會如實標明。
+兩者都走 `open` 路徑。取得有效回覆且未觸發核驗行錯誤時，狀態是 `unchecked`。
 
 ## 輸出契約與儲存庫結構
 
@@ -196,6 +214,10 @@ python metanoia.py ask "規劃一個社區讀書會，請列出分工。" --prof
 | `unchecked` | 開放題，沒有適用的驗證器，須由人審閱。 | 是 | 0 |
 | `held` | 修正一次後仍違反條件。 | 否 | 2 |
 | `failed` | 沒有有效的模型回應，不以任何內容代替。 | 否 | 2 |
+
+結束碼 0 也包含 `unchecked`。需要驗證數值時，請同時看 `status` 和 `route`。`format3`、`format8` 只檢查格式。已辨識的資料列在預檢失敗或兩套重算不一致時，`ask` 會在呼叫模型前以結束碼 2 停止，回傳 `error`，沒有 `status`。
+
+用 Windows PowerShell 把中文程式碼透過管線傳給 Python 時，請先設定 `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`。如果 `資料列` 變成 `???`，程式可能改走開放題路徑，仍會呼叫模型。查詢上一個程式的結束碼請用 `$LASTEXITCODE`。
 
 | 路徑 | 職責 |
 |---|---|
@@ -210,8 +232,8 @@ python metanoia.py ask "規劃一個社區讀書會，請列出分工。" --prof
 | `evals/run_benchmark.py` | 成對基準測試、去識別 JSONL 紀錄、Markdown 報表 |
 | `evals/replay_demo.py` | 三個案例的離線重播 |
 | `evals/record_demo.sh` | 錄製短片用的終端機腳本 |
-| `test_*.py` | 53 項離線單元測試 |
-| `candidate.json` | 未核准的實驗設定 |
+| `test_*.py` | 離線單元測試 |
+| `candidate.json` | 供明確指定載入的設定範例 |
 | `specs/` | 完整規格：[English](specs/SPEC.md)、[繁體中文](specs/SPEC.zh-TW.md) |
 
 ## 目前範圍與運作邊界

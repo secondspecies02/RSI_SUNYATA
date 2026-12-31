@@ -6,7 +6,7 @@
 
 ## This is RSI
 
-Don't trust model outputs or self-improvement until they pass checks — self-improvement can rewrite itself, and even the checks can rewrite themselves.
+Don't trust a model's output or a claimed improvement until it passes verification. The process of self-improvement can itself improve. So can the way we verify it.
 
 Try it and you'll see.
 
@@ -14,35 +14,53 @@ Obviously!
 
 You have to hook it up to an LLM, though some models will straight-up lie to you, so use your own judgment.
 
-The tests below were written by AI; for real results, plug it into whatever you actually care about and run it there.
+AI wrote the tests below. For real results, plug it into whatever you actually care about and run it there.
 
-7 core files, 1,054 lines. Benchmarks: another 658 lines.
+## What changes with experience in this version?
+
+To see how this version approaches recursive self-improvement (RSI), trace a single error through two questions. How does the system catch it this time? What will it do differently on the next problem?
+
+Take double-counting households. `constraints.py` flags the incorrect fields in this answer. To change the advice given on a future problem, feed independently scored misses to `learn`. Run this Python snippet from the repository root to see the prompt change.
+
+~~~python
+import metanoia as m
+
+for misses in (1, 3):
+    profile = m.learn({"ledger": [misses, 10]})
+    print(misses, profile, m.routed(m.render(profile), "ledger"))
+~~~
+
+These counts are illustrative. One miss in ten produces `[]`. Three misses select `ledger`, adding instructions in Chinese to check duplicates, differences and totals. You can also use `experience.py` to have a model combine checks based on what it missed. To find out whether a change helps, compare the two methods on fresh questions. See [the specification](specs/SPEC.md) for feedback, paired trials and rollback.
+
+V0.1.0 calls an external model through `live.py`. The profile can change which checks the model is asked to perform. The model weights, the selection algorithm and the Python code that recomputes answers stay fixed. The offline tests exercise these steps. Measuring improvement on your tasks requires your own evaluation.
+
+The seven core files contain 1,054 lines. The replay and benchmarks are in [evals/](evals/).
 
 ## Five Hard Invariants
 
 **1. Verify the Verifier** (`constraints.py`, `selftest.py`)<br>
 For the six structured data types, the expected values are recomputed outside the model, then computed again by a second implementation. If the two disagree, the run stops with exit code 2 before the model is called. Other supported types get structural checks.
 
-**2. Zero-Leakage Blind Revision** (`constraints.py`)<br>
-A rejected draft gets one revision. The prompt carries the draft and the conditions that failed. It never carries the correct values. `test_no_solution_feedback` in `test_constraints.py` asserts this.
+**2. Blind Revision** (`constraints.py`)<br>
+A rejected draft gets one revision. The model sees the original question, the draft and the conditions that failed. The verifier adds no answer key. See `test_no_solution_feedback` in `test_constraints.py`.
 
 **3. Fail-Closed UNIX Contract** (`metanoia.py`)<br>
-If the revision still violates a condition, the status is `held`, the output has no `answer` field, and `ask` exits with code 2. A pipeline stops instead of passing a wrong value downstream. Rejected drafts remain in `trace` for audit.
+If the revision still violates a condition, the status is `held`, the output has no top-level `answer` field, and `ask` exits with code 2. Rejected drafts remain in `trace` for audit.
 
 **4. Zero Free-Text Memory** (`experience.py`, `metanoia.py`)<br>
 A profile accepts only codes: 18 fixed check names, or lessons composed from 11 question types × 7 actions × 14 objects. Questions, answers and free text are rejected on load. `experience.retreat` withdraws the lessons of one question type and leaves the rest untouched.
 
 **5. Zero-Loss Promotion Gate & Rollback** (`guard.py`)<br>
-A candidate becomes the active profile only after three rounds of paired evaluation with zero losses, no loss on existing abilities, and explicit human approval of its exact digest. The previous profile is kept on disk, one level deep. If a later `watch` check fails, `guard.py` restores it.
+For promotion through `guard.py trial`, all six skill groups must improve in each of three paired rounds. No previously passed check may be lost, including on the retention set. The operator then approves the exact profile digest. Running `watch` on demand restores the previous profile if the ability check fails. One prior version is kept.
 
-## Verify It in 10 Seconds
+## Run the offline checks
 
 ~~~sh
-python -B -m unittest            # Ran 53 tests in 0.53s
+python -B -m unittest            # offline unit tests
 python evals/replay_demo.py      # three cases, no model, no API cost
 ~~~
 
-Measured on Python 3.14.7, Windows 11. The replay prints:
+Replay excerpt from Python 3.14.7 on Windows 11
 
 ~~~text
 CASE 1  A wrong draft is caught and revised
@@ -69,29 +87,29 @@ Model replies and gate observations in the replay are scripted. The verifier, th
 `evals/en_suite_100.py` generates 100 multi-step tasks from a fixed seed, 25 in each of four categories: ledger and overlap accounting, resource and capacity allocation, tiered thresholds and caps, multi-state reconciliation. Every expected value is calculated twice by unrelated code. The suite digest is pinned in `test_evals.py`.
 
 <!-- BENCHMARK:START -->
-| Model | Tasks | Draft Pass | Blind-Revision Recovered | Fail-Closed Held (exit 2) | Residual Silent Error Rate: Before -> After |
-| --- | --- | --- | --- | --- | --- |
-| `<RUN_OUTPUT_REQUIRED>` | 100 | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` |
+No live results for the 100 tasks are published here. The `--offline` option tests the pipeline with synthetic replies.
 <!-- BENCHMARK:END -->
 
-No live run is published yet. One command runs all 100 tasks on your own quota and fills this table:
+Replace `YOUR_MODEL` with a model name. This command uses your quota and updates both local READMEs only after all 100 tasks finish without a failed call.
 
 ~~~sh
 python evals/run_benchmark.py --model YOUR_MODEL --fill
 ~~~
 
-*Before* is the share of first drafts with a wrong field. *After* is the share of tasks where the harness returned a wrong field. Every field in this suite is recomputed, so *After* is zero by construction whenever the verifier is correct. The columns that describe the model are Draft Pass, Recovered and Held.
+Read Draft Pass, Recovered and Held to see how many drafts passed, how many revisions succeeded and how many answers were withheld. Scoring covers only the numbers and format of the first line. The last column counts flagged drafts and released answers still carrying flags, both as percentages of tasks with a draft. The system withholds flagged answers, so a zero in the second percentage tells you nothing about errors the verifier missed.
 
 ### Worked example: 40 households
 
-A relief program covers 40 households. 11 are delivered, 8 are on the waiting list, 3 are counted in both, and 2 waiting households are confirmed failed. Each household receives 6 packs. Required: packs delivered, households with unknown status, packs that can still be sent.
+A relief program covers 40 households. Deliveries reached 11 households. The waiting list has 8 entries, including 3 already served and 2 confirmed failed deliveries that can be retried. Each household receives 6 packs. How many packs were delivered, how many households have unknown status and how many packs can still be sent?
 
 | Stage | Answer | Independent check | Status |
 |---|---|---|---|
 | Draft | `66,6,138` | Fields 2 and 3 do not match recomputation. The 3 overlapping households were counted twice. | Rejected |
 | Blind revision | `66,3,156` | All three fields match. | `checked` |
 
-The revision prompt names only the failed fields. It never contains the correct values.
+The program delivered `11 × 6 = 66` packs. That leaves `8 − 3 − 2 = 3` waiting households with unknown status and `(40 − 11 − 3) × 6 = 156` packs available to send.
+
+The revision prompt keeps the correct `66` from the draft. The verifier flags fields 2 and 3 without supplying `156`. The replay prints the actual text added to the question under `feedback`.
 
 The replies in this example are scripted so that it can be reproduced offline. It demonstrates the verification mechanism. It is not a measurement of model accuracy.
 
@@ -112,11 +130,11 @@ print(r["status"], r["answer"].splitlines()[0])   # checked 66,3,156
 
 </details>
 
-## Why the Bundled Candidate Is Disabled
+## Trying the bundled profile
 
-`candidate.json` holds 13 codes: 10 fixed check names and 3 learned lessons. It has not passed its own promotion review.
+`candidate.json` contains 10 fixed check names and 3 lessons. By default `metanoia.py ask` loads no profile. Add `--profile candidate.json` to try it. The file contains codes alone, with no evaluation or approval record. Case 3 in the replay uses two separate sets of synthetic observations.
 
-> `guard.py` refuses promotion to any candidate that misses the three-round gate, regresses or has incomplete data. This project makes no exception for its own. `candidate.json` ships unapproved and off by default, and runs only when passed explicitly with `--profile`. The gate that applies to users applies here first.
+`guard.py init --profile` can set a starting profile directly. After initialization, `guard.py trial` compares the candidate with the active profile. Only a passing trial makes the candidate eligible for `guard.py approve`. Use `guard.py ask` to read the active profile. Running `metanoia.py ask --profile` separately leaves it unchanged.
 
 ## Architecture
 
@@ -156,7 +174,7 @@ Missed checks -> Closed-Vocabulary Lesson (experience.py)
 
 ## Quick Start
 
-**Step 1. Run the unit tests.** Offline: 53 tests, no model call.
+**Step 1. Run the unit tests.** These run offline without calling a model.
 
 ~~~sh
 python -B -m unittest
@@ -189,14 +207,14 @@ echo "exit code: $?"
 
 The result is `checked` (exit code 0) or `held` (exit code 2). Without a valid model response it is `failed` (exit code 2).
 
-**Step 5. Compare with an open question.** The first command uses no stored methods. The second applies the unapproved candidate.
+**Step 5. Compare with an open question.** The first command uses no stored methods. The second applies the bundled profile.
 
 ~~~sh
 python metanoia.py ask "Plan a community reading group and list who does what."
 python metanoia.py ask "Plan a community reading group and list who does what." --profile candidate.json
 ~~~
 
-Both return `unchecked`. No verifier covers this question, and the output says so.
+Both questions take the `open` route. A valid response with no claim-line errors returns `unchecked`.
 
 ## Output Contract & Repository Map
 
@@ -206,6 +224,10 @@ Both return `unchecked`. No verifier covers this question, and the output says s
 | `unchecked` | Open question with no applicable verifier. Human review is required. | Yes | 0 |
 | `held` | A condition is still violated after one revision. | No | 2 |
 | `failed` | No valid model response. Nothing is substituted. | No | 2 |
+
+Exit code 0 includes `unchecked`. For numeric verification, inspect both `status` and `route`. The `format3` and `format8` routes check formatting alone. If a recognized data row fails preflight or the calculations disagree, `ask` stops before calling the model and exits with code 2. Its output includes `error` and omits `status`.
+
+When piping Python code containing Chinese text from Windows PowerShell, set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` first. If `資料列` becomes `???`, the input may take the open-question route and still trigger a model call. Use `$LASTEXITCODE` to check the process exit code in PowerShell.
 
 | Path | Responsibility |
 |---|---|
@@ -220,8 +242,8 @@ Both return `unchecked`. No verifier covers this question, and the output says s
 | `evals/run_benchmark.py` | Paired benchmark, de-identified JSONL records, Markdown report |
 | `evals/replay_demo.py` | Offline replay in three cases |
 | `evals/record_demo.sh` | Terminal script for a short recording |
-| `test_*.py` | 53 offline unit tests |
-| `candidate.json` | Unapproved experimental profile |
+| `test_*.py` | Offline unit tests |
+| `candidate.json` | Optional example profile |
 | `specs/` | Full specification: [English](specs/SPEC.md), [繁體中文](specs/SPEC.zh-TW.md) |
 
 ## Current Scope & Operational Boundaries
