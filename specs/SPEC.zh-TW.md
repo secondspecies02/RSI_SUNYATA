@@ -2,7 +2,7 @@
 
 [English](SPEC.md) | **繁體中文**
 
-Python 3.11 以上，僅需標準函式庫。需另安裝支援相關參數的 Codex CLI 並登入。作答會使用模型額度。可用 METANOIA_MODEL 指定模型。
+離線檢查需要 Python 3.11 以上，僅用標準函式庫。實際呼叫模型時，需另安裝支援 `live.py` 所用參數的 Codex CLI 並登入。作答會使用模型額度。可用 `METANOIA_MODEL` 指定模型。
 
 ~~~sh
 python -B -m unittest
@@ -10,7 +10,7 @@ python metanoia.py ask "規劃一個社區讀書會，請列出分工。"
 python metanoia.py ask "規劃一個社區讀書會，請列出分工。" --profile candidate.json
 ~~~
 
-省略設定檔會清空方法。candidate.json 只存代碼，按題型套用適用項。CLI 只傳送問題與方法，不會查舊答。請勿將包含題目與輸出的私人紀錄納入 Git。
+省略 `--profile` 時，`metanoia.py ask` 不加入設定檔的提示，仍會使用 `live.py` 的通用指令。`candidate.json` 裡有通用檢查和按題型套用的檢查。指名試用這份設定不會改動 `guard.py` 的現行設定。請勿將包含題目與輸出的私人紀錄納入 Git。
 
 ## 提煉經驗與局部撤回
 
@@ -23,13 +23,13 @@ python experience.py missed.json base.json proposal.json
 python metanoia.py ask "新的測試問題" --profile proposal.json
 ~~~
 
-有漏項時呼叫一次 AI，在 experience.py 所列的題型、動作及對象中組合方法。空陣列不呼叫 AI。輸出只保留通過語法與詞彙檢查的代碼，不覆寫已有檔案。候選仍須獨立評測，未經認可不會自動啟用。
+有漏項時呼叫一次 AI，在 `experience.py` 所列的題型、動作及對象中組合方法。空陣列不呼叫 AI。輸出只保留通過語法與詞彙檢查的代碼，不覆寫已有檔案。產生候選不會改變現行設定。上面第二行指令可以直接試用候選，不經升版評測。
 
 對每類新經驗，以 experience.retreat(base, candidate, route, observations) 建立隔離設定。observations 是非空列表，每筆含舊方法與候選的同題逐項整數 0/1 陣列及資料完整布林值。請把每個對照組和三輪所有同類配對都傳入，缺件時標記 False。只要有失分或缺件，移除該類新增經驗，保留其餘代碼。此函式不寫入狀態。局部調整後必須另換新題驗證。全域升級由 guard.py 另外管理。
 
 ## 作答契約
 
-同一題最多兩次獨立呼叫。trace 保留首答、違規與修訂。回覆違規時僅傳原題、首答與違反的條件。傳輸失敗不重抽。回答一律來自真實 AI，驗證器不寫答案。讀取頂層 answer 之前請檢查 status。guard.py 的作答包在 result 內。
+每次執行 `ask` 最多使用兩個模型工作階段。`trace` 保留提示、回覆與違規項。修正提示包含原題、適用的格式指令、草稿與未通過的條件。題目或草稿裡已有的正確數字會保留，驗證器不另外提供標準答案。呼叫失敗即停止。讀取頂層 `answer` 之前請檢查 `status`。`guard.py` 的作答包在 `result` 內。
 
 - checked 表示已通過支援的欄位檢查，沒有涵蓋所有文字含義。
 - unchecked 表示一般開放題。仍需另行審閱。claim_check 只核對額外的核驗行。

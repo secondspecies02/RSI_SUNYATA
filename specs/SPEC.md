@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](SPEC.zh-TW.md)
 
-Experimental candidate. It has not passed its promotion review. Requires Python 3.11 or later and only the standard library. You also need the Codex CLI, installed and signed in, in a version that supports the flags used here. Live answers use your model quota. Set `METANOIA_MODEL` to choose a model.
+Offline checks require Python 3.11 or later and only the standard library. For live answers, install a version of the Codex CLI that supports the flags in `live.py` and sign in. Live answers use your model quota. Set `METANOIA_MODEL` to choose a model.
 
 ~~~sh
 python -B -m unittest
@@ -10,7 +10,7 @@ python metanoia.py ask "Plan a community reading group and list who does what."
 python metanoia.py ask "Plan a community reading group and list who does what." --profile candidate.json
 ~~~
 
-Leaving out the profile clears all methods. `candidate.json` stores codes only, and each code applies only to matching question types. The CLI sends the question and the methods. It never looks up old answers. Do not commit private records that contain questions and outputs.
+Without `--profile`, `metanoia.py ask` sends no profile-specific advice. The standard instructions in `live.py` still apply. `candidate.json` contains a mix of general checks and route-specific advice. Explicitly loading it leaves the active profile in `guard.py` unchanged. Keep private questions and outputs out of Git.
 
 ## Distilling experience and partial withdrawal
 
@@ -23,13 +23,13 @@ python experience.py missed.json base.json proposal.json
 python metanoia.py ask "A new test question" --profile proposal.json
 ~~~
 
-If there are missed checks, the program calls the AI once and combines methods from the question types, actions and objects listed in `experience.py`. An empty array makes no AI call. Only codes that pass the grammar and vocabulary checks are kept, and existing files are never overwritten. The candidate still needs independent evaluation and is never enabled without approval.
+If there are missed checks, the program calls the AI once and combines methods from the question types, actions and objects listed in `experience.py`. An empty array makes no AI call. Only codes that pass the grammar and vocabulary checks are kept, and existing files are never overwritten. Producing a proposal leaves the active profile unchanged. The second command above tries the proposal directly without a promotion trial.
 
 For each category of new experience, build an isolated profile with `experience.retreat(base, candidate, route, observations)`. `observations` is a non-empty list. Each entry holds two arrays of integer 0/1 checks for the same question, one for the old method and one for the candidate, plus a Boolean that says whether the data is complete. Pass in every control group and all same-category pairs from the three rounds, and mark missing data as `False`. Any lost point or missing item removes the new experience in that category and keeps the other codes. The function writes no state. After a partial adjustment, verify again on new questions. Full promotion is managed separately by `guard.py`.
 
 ## Answer contract
 
-Each question gets at most two independent calls. `trace` keeps the first answer, the violations and the revision. When a violation is reported back, only the original question, the first answer and the violated conditions are sent. Transport failures are not retried. Every answer comes from a real AI response. The verifier never writes answers. Check `status` before you read the top-level `answer`. In `guard.py`, the response is inside `result`.
+Each live `ask` uses at most two model sessions. `trace` records prompts, replies and violations. The revision prompt includes the original task, any format instructions, the draft and failed conditions. A correct value already present in the question or draft remains visible. The verifier adds no answer key. A failed call ends the attempt. Check `status` before reading the top-level `answer`. In `guard.py`, the response is inside `result`.
 
 - `checked` means the supported field checks passed. It does not cover the meaning of all the text.
 - `unchecked` means a general open question. It still needs review. `claim_check` only verifies the extra claim line.
