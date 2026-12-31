@@ -21,3 +21,7 @@
 !assets/*.png
 !specs/
 !specs/*.md
+!test_evals.py
+!evals/
+!evals/*.py
+!evals/*.sh
