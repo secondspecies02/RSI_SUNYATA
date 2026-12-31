@@ -4,30 +4,19 @@
 
 [English](README.md) | **繁體中文**
 
-為了達成RSI，`RSI_SUNYATA` 把每一個模型回答及自我改進本身，一律視為驗證通過前不可信任的操作。
-
-`僅用 Python 3.11+ 標準函式庫 · 零第三方依賴 · 不含模型權重 · 可一次讀完審計`
+模型輸出與自我改進，在通過驗證前一律不信。
+`Python 3.11+ 標準函式庫 · 無第三方依賴 · 無模型權重 · 核心 7 檔 1,054 行 · 基準 658 行`
 
 核心共七個檔案、1,054 行。基準測試另有 658 行。
 
-## 五條不可違反的系統鐵律
+## 規則鐵律
+1. **雙重重算**（`constraints.py`、`selftest.py`）：6 種結構化資料先算再複算；不一致在呼叫模型前停機，exit 2。
+2. **盲修正**（`constraints.py`）：退回只修一次，只給失敗欄位，不給答案（`test_no_solution_feedback`）。
+3. **扣留**（`metanoia.py`）：仍違規即 `held`，無 `answer` 欄位，exit 2，草稿留存 `trace`。
+4. **封閉記憶**（`experience.py`、`metanoia.py`）：只收 18 個檢核名或 `11×7×14` 代碼；拒收自由文本；`experience.retreat` 可撤單一題型。
+5. **升版閘門**（`guard.py`）：3 輪零流失、無退步、人工核准摘要才上線；保留一層舊版，監看失敗即還原。
 
-**1. 連驗證器都要複驗**（`constraints.py`、`selftest.py`）<br>
-六種結構化資料類型的應有數值，先在模型外部重算，再由第二套實作重算一次。兩者不合，流程在呼叫模型之前就停止，結束碼為 2。其他支援的題型則做結構檢查。
-
-**2. 零答案洩漏盲修正**（`constraints.py`）<br>
-草稿被退回後限修一次。提示詞只帶草稿和未通過的條件，絕不帶正確數值。`test_constraints.py` 的 `test_no_solution_feedback` 對此有斷言。
-
-**3. 未過即扣留的 UNIX 契約**（`metanoia.py`）<br>
-修正後仍違反條件，狀態就是 `held`，輸出沒有 `answer` 欄位，`ask` 以結束碼 2 結束。管線會停下來，不會把錯值交給下游。被退回的草稿保留在 `trace`，供審計使用。
-
-**4. 零自由文本記憶**（`experience.py`、`metanoia.py`）<br>
-設定檔只接受代碼：18 個固定檢核名，或由 11 種題型 × 7 種動作 × 14 種對象組成的經驗。題目、答案和自由文本在載入時就會被拒絕。`experience.retreat` 可撤回單一題型的經驗，其餘不受影響。
-
-**5. 零流失升版閘門與回退**（`guard.py`）<br>
-候選設定須通過三輪成對評測且零流失，既有能力沒有退步，再由人工以完整摘要值明確核准，才會成為現行設定。前版設定保留在磁碟上，保留一層。之後若 `watch` 檢查未通過，`guard.py` 會還原前版。
-
-## 10 秒驗證
+## 驗證
 
 ~~~sh
 python -B -m unittest            # Ran 53 tests in 0.53s
@@ -58,7 +47,7 @@ CASE 3  guard.py decides on two candidates (synthetic observations)
 
 ### 100 題英文基準
 
-`evals/en_suite_100.py` 以固定種子產生 100 題多步驟題目，四類各 25 題：帳務與重疊計算、資源與容量分配、階梯門檻與上限、多狀態對帳。每個應有數值都由互不相關的兩套程式各算一次。題庫摘要值固定在 `test_evals.py`。
+`evals/en_suite_100.py` （固定種子，4 類各 25 題：帳務重疊、容量分配、階梯上限、狀態對帳；雙算核對，摘要鎖在 `test_evals.py`。
 
 <!-- BENCHMARK:START -->
 | Model | Tasks | Draft Pass | Blind-Revision Recovered | Fail-Closed Held (exit 2) | Residual Silent Error Rate: Before -> After |
