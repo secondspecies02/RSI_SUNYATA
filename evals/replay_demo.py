@@ -60,9 +60,10 @@ def show(case):
             print(red("REJECTED") + "  failed fields: " + ", ".join(map(str, fields)))
         else:
             print(green("PASS") + "      all fields match recomputation")
-    if case == 1:
-        leaked = "66,3,156" in result["trace"][1]["prompt"]
-        print(dim("  leak    ") + ("correct values present in the revision prompt" if leaked else "none: the revision prompt holds no correct value"))
+    if len(result["trace"]) == 2:
+        # Show exactly what was appended to the question, including the original draft.
+        feedback = result["trace"][1]["prompt"].removeprefix(QUESTION).strip()
+        print(dim("  feedback  ") + feedback)
     status = result["status"]
     print(dim("  status  ") + (green(status) if status == "checked" else red(status)) +
           (f"  answer {result['answer'].splitlines()[0]}" if "answer" in result else "  no answer field"))
@@ -90,13 +91,13 @@ def main():
     if args.case:
         return gate() if args.case == 3 else show(args.case)
     print(dim("RSI_SUNYATA offline replay. Scripted replies, shipped verifier.\n"))
-    show(1)
+    first = show(1)
     print()
     sys.stdout.flush()
     env = dict(os.environ, PYTHONIOENCODING="utf-8", **({"FORCE_COLOR": "1"} if COLOR else {}))
     code = subprocess.run([sys.executable, "-B", __file__, "--case", "2"], env=env).returncode
-    print(dim("  shell   ") + f"the process returned {code}; `ask && next_step` stops here\n")
-    return gate() or int(code != 2)
+    print(dim("  shell   ") + f"case 2 returned {code}\n")
+    return gate() or int(first != 0 or code != 2)
 
 
 if __name__ == "__main__":

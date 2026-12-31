@@ -13,8 +13,8 @@ type_line "python evals/replay_demo.py --case 1"
 "$PY" -B evals/replay_demo.py --case 1
 sleep 3
 echo
-type_line "python evals/replay_demo.py --case 2 && ./deploy.sh"
-"$PY" -B evals/replay_demo.py --case 2 && echo "deployed"
+type_line "python evals/replay_demo.py --case 2 && echo 'next step'"
+"$PY" -B evals/replay_demo.py --case 2 && echo 'next step'
 sleep 3
 echo
 type_line "python evals/replay_demo.py --case 3"

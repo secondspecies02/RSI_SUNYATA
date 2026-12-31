@@ -23,8 +23,8 @@ import en_suite_100 as suite
 import guard
 from live import CallError, Live, digest
 
-COLUMNS = ("Model", "Tasks", "Draft Pass", "Blind-Revision Recovered", "Fail-Closed Held (exit 2)",
-           "Residual Silent Error Rate: Before -> After")
+COLUMNS = ("Model", "Tasks", "Draft Pass", "Blind-Revision Recovered", "Held",
+           "Flagged drafts -> Returned answers with flags")
 START, END = "<!-- BENCHMARK:START -->", "<!-- BENCHMARK:END -->"
 TARGETS = ("README.md", "README.zh-TW.md", "launch_kit/01_website/index.html")
 
@@ -85,7 +85,7 @@ def percent(part, whole):
 
 
 def summarize(rows, label, raw_only=False):
-    """Before: wrong drafts that a bare pipeline would pass on. After: wrong answers the harness returned."""
+    """Count the verifier's flags on drafts and on answers released by the harness."""
     answered = [r for r in rows if r["answers"]]
     draft = sum(r["draft_correct"] for r in answered)
     before = len(answered) - draft
@@ -106,11 +106,12 @@ def markdown(table):
 NOTES = """\
 How to read this table
 
-- Before: share of first drafts with a wrong field. A pipeline without checks would pass these on.
-- After: share of tasks where the harness returned a wrong field. Every field in this suite is recomputed, so this is
-  zero by construction whenever the verifier is correct. It describes the contract, not the model.
-- The figures that describe the model are Draft Pass, Blind-Revision Recovered and Held.
-- Tasks without a valid model response are counted as failed and excluded from the percentages."""
+- The left percentage counts drafts with a formatting or numeric error on the first line.
+- The right percentage counts returned answers that the same verifier flagged. The harness
+  withholds flagged answers, so zero is expected even if the verifier misses an error.
+- Both percentages use all tasks with a draft, including those where the revision call failed.
+- Recovered and Held are counts. A held answer alone does not make the benchmark exit with code 2.
+- Read the explanations separately. The suite scores only the first line."""
 
 
 def report(table, rows, digest_value, synthetic):
