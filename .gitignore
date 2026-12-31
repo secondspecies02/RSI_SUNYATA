@@ -1,0 +1,23 @@
+# Allow only the public sources by default.
+*
+!.gitignore
+!README.md
+!metanoia.py
+!live.py
+!test_metanoia.py
+!LICENSE
+!candidate.json
+!guard.py
+!verify_claim.py
+!constraints.py
+!selftest.py
+!experience.py
+!test_local.py
+!test_constraints.py
+!test_verify.py
+!NOTICE
+!README.zh-TW.md
+!assets/
+!assets/*.png
+!specs/
+!specs/*.md

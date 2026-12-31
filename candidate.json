@@ -1,0 +1,15 @@
+[
+  "audit",
+  "authority",
+  "exp:release:specify.pilot+specify.threshold+plan.reverse",
+  "exp:scope:plan.fallback+record.trace",
+  "exp:shift:assign.coverage+check.capacity+plan.contingency",
+  "game",
+  "lifecycle",
+  "notice",
+  "queue",
+  "recount",
+  "recovery",
+  "select",
+  "timing"
+]
