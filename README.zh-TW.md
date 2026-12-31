@@ -4,7 +4,7 @@
 
 [English](README.md) | **繁體中文**
 
-大多數「自我改進」的 LLM 代理，只是把靜默錯誤與提示詞漂移包進流暢的文字。`RSI_SUNYATA` 把每一個模型回答，以及自我改進本身，一律視為驗證通過前不可信任的操作。
+為了達成RSI，`RSI_SUNYATA` 把每一個模型回答及自我改進本身，一律視為驗證通過前不可信任的操作。
 
 `僅用 Python 3.11+ 標準函式庫 · 零第三方依賴 · 不含模型權重 · 可一次讀完審計`
 
@@ -12,19 +12,19 @@
 
 ## 五條不可違反的系統鐵律
 
-**1. 連驗證器本身都要複驗（Verify the Verifier）**（`constraints.py`、`selftest.py`）<br>
+**1. 連驗證器都要複驗**（`constraints.py`、`selftest.py`）<br>
 六種結構化資料類型的應有數值，先在模型外部重算，再由第二套實作重算一次。兩者不合，流程在呼叫模型之前就停止，結束碼為 2。其他支援的題型則做結構檢查。
 
-**2. 零答案洩漏盲修正（Zero-Leakage Blind Revision）**（`constraints.py`）<br>
+**2. 零答案洩漏盲修正**（`constraints.py`）<br>
 草稿被退回後限修一次。提示詞只帶草稿和未通過的條件，絕不帶正確數值。`test_constraints.py` 的 `test_no_solution_feedback` 對此有斷言。
 
-**3. 未過即扣留的 UNIX 契約（Fail-Closed UNIX Contract）**（`metanoia.py`）<br>
+**3. 未過即扣留的 UNIX 契約**（`metanoia.py`）<br>
 修正後仍違反條件，狀態就是 `held`，輸出沒有 `answer` 欄位，`ask` 以結束碼 2 結束。管線會停下來，不會把錯值交給下游。被退回的草稿保留在 `trace`，供審計使用。
 
-**4. 零自由文本記憶（Zero Free-Text Memory）**（`experience.py`、`metanoia.py`）<br>
+**4. 零自由文本記憶**（`experience.py`、`metanoia.py`）<br>
 設定檔只接受代碼：18 個固定檢核名，或由 11 種題型 × 7 種動作 × 14 種對象組成的經驗。題目、答案和自由文本在載入時就會被拒絕。`experience.retreat` 可撤回單一題型的經驗，其餘不受影響。
 
-**5. 零流失升版閘門與回退（Zero-Loss Promotion Gate & Rollback）**（`guard.py`）<br>
+**5. 零流失升版閘門與回退**（`guard.py`）<br>
 候選設定須通過三輪成對評測且零流失，既有能力沒有退步，再由人工以完整摘要值明確核准，才會成為現行設定。前版設定保留在磁碟上，保留一層。之後若 `watch` 檢查未通過，`guard.py` 會還原前版。
 
 ## 10 秒驗證
@@ -66,7 +66,7 @@ CASE 3  guard.py decides on two candidates (synthetic observations)
 | `<RUN_OUTPUT_REQUIRED>` | 100 | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` | `<RUN_OUTPUT_REQUIRED>` |
 <!-- BENCHMARK:END -->
 
-目前尚未公布即時實測結果。以下一行指令會用你自己的額度跑完 100 題，並填入此表：
+以下一行指令會用你自己的額度跑完 100 題，並填入此表：
 
 ~~~sh
 python evals/run_benchmark.py --model YOUR_MODEL --fill
@@ -108,7 +108,7 @@ print(r["status"], r["answer"].splitlines()[0])   # checked 66,3,156
 
 `candidate.json` 共有 13 個代碼：10 個固定檢核名和 3 條學得的經驗。它尚未通過自身的升版審查。
 
-> 未達三輪閘門、出現退步或資料不全的候選，`guard.py` 一律拒絕升版。本專案不為自己的候選破例。`candidate.json` 以未核准、預設停用的狀態出貨，只有明確傳入 `--profile` 才會執行。用在使用者身上的那把尺，先用在這裡。
+> 未達三輪閘門、出現退步或資料不全的候選，`guard.py` 一律拒絕升版。本專案不為自己的候選破例。`candidate.json` 以未核准、預設停用的狀態出貨，只有明確傳入 `--profile` 才會執行。
 
 ## 系統架構
 
