@@ -4,11 +4,19 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-Most "self-improving" LLM agents wrap silent errors and prompt drift in fluent prose. `RSI_SUNYATA` treats every model answer, and self-improvement itself, as an untrusted operation until it passes verification.
+## This is RSI
 
-`Python 3.11+ standard library only · Zero third-party dependencies · No model weights · Auditable in one sitting.`
+Don't trust model outputs or self-improvement until they pass checks — self-improvement can rewrite itself, and even the checks can rewrite themselves.
 
-The core is seven files and 1,054 lines. The benchmark adds 658.
+Try it and you'll see.
+
+Obviously!
+
+You have to hook it up to an LLM, though some models will straight-up lie to you, so use your own judgment.
+
+The tests below were written by AI; for real results, plug it into whatever you actually care about and run it there.
+
+7 core files, 1,054 lines. Benchmarks: another 658 lines.
 
 ## Five Hard Invariants
 
