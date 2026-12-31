@@ -2,7 +2,7 @@
 
 [English](SPEC.md) | **繁體中文**
 
-實驗候選。未通過升級審核。Python 3.11 以上，僅需標準函式庫。需另安裝支援相關參數的 Codex CLI 並登入。作答會使用模型額度。可用 METANOIA_MODEL 指定模型。
+Python 3.11 以上，僅需標準函式庫。需另安裝支援相關參數的 Codex CLI 並登入。作答會使用模型額度。可用 METANOIA_MODEL 指定模型。
 
 ~~~sh
 python -B -m unittest
